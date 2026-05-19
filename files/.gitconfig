@@ -1,3 +1,5 @@
-[user]
-	email = rfaraz51@gmail.com
-	name = Faraz
+[init]
+	defaultBranch = main
+
+[pull]
+	rebase = false
