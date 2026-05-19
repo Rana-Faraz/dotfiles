@@ -1,36 +1,55 @@
 #!/usr/bin/env bash
 
-set -e
+set -Eeuo pipefail
 
 echo "🚀 Starting dotfiles installation..."
 
-# Detect if running inside WSL
+OS="$(uname -s)"
 IS_WSL=false
-if grep -qi microsoft /proc/version; then
+if [[ -r /proc/version ]] && grep -qiE "microsoft|wsl" /proc/version; then
   IS_WSL=true
   echo "💻 Detected WSL environment."
 fi
 
+has() {
+  command -v "$1" >/dev/null 2>&1
+}
 
-# Required packages
-echo "📦 Installing required packages..."
-sudo apt update && sudo apt install -y \
-    apt-transport-https \
-    ca-certificates \
-    curl \
-    gnupg-agent \
-    software-properties-common \
-    git \
-    make \
-    tig \
-    tree \
-    zip unzip \
-    zsh \
-    fzf \
-    build-essential
+install_packages() {
+  echo "📦 Installing required packages..."
+
+  if has apt-get; then
+    sudo apt-get update
+    sudo apt-get install -y \
+      apt-transport-https \
+      ca-certificates \
+      curl \
+      git \
+      make \
+      tig \
+      tree \
+      zip \
+      unzip \
+      zsh \
+      fzf \
+      build-essential \
+      fontconfig
+  elif has brew; then
+    brew install git make tig tree zip unzip zsh fzf
+  elif has dnf; then
+    sudo dnf install -y git make tig tree zip unzip zsh fzf gcc gcc-c++ fontconfig
+  elif has pacman; then
+    sudo pacman -Syu --needed git make tig tree zip unzip zsh fzf base-devel fontconfig
+  else
+    echo "⚠️  No supported package manager found."
+    echo "   Please install: git, make, tig, tree, zip, unzip, zsh, fzf, curl"
+  fi
+}
+
+install_packages
 
 # Install zoxide (https://github.com/ajeetdsouza/zoxide)
-if ! command -v zoxide &> /dev/null; then
+if ! has zoxide; then
   echo "⬇️ Installing zoxide..."
   curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh
 fi
@@ -42,14 +61,16 @@ if [ ! -d "$HOME/.nvm" ]; then
 fi
 
 # Install pnpm
-if ! command -v pnpm &> /dev/null; then
+if ! has pnpm; then
   echo "⬇️ Installing pnpm..."
   curl -fsSL https://get.pnpm.io/install.sh | sh -
 fi
 
 # Copy dotfiles
 echo "📂 Setting up dotfiles..."
-DOTFILES_DIR="$(pwd)/files"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES_DIR="$SCRIPT_DIR/files"
+BACKUP_DIR="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)"
 
 # Create symlinks for all files in the files directory
 for file in "$DOTFILES_DIR"/.*; do
@@ -62,10 +83,16 @@ for file in "$DOTFILES_DIR"/.*; do
     filename=$(basename "$file")
     target="$HOME/$filename"
     
-    # Remove existing file/symlink if it exists
+    if [ -L "$target" ] && [ "$(readlink "$target")" = "$file" ]; then
+        echo "✅ $filename already linked."
+        continue
+    fi
+
+    # Back up existing files before replacing them.
     if [ -e "$target" ] || [ -L "$target" ]; then
-        echo "🗑️  Removing existing $filename..."
-        rm -f "$target"
+        echo "📦 Backing up existing $filename..."
+        mkdir -p "$BACKUP_DIR"
+        mv "$target" "$BACKUP_DIR/$filename"
     fi
     
     # Create the symlink
@@ -74,23 +101,32 @@ for file in "$DOTFILES_DIR"/.*; do
 done
 
 # Change default shell to zsh
-if [ "$SHELL" != "$(which zsh)" ]; then
+ZSH_PATH="$(command -v zsh || true)"
+if [ -n "$ZSH_PATH" ] && [ "${SHELL:-}" != "$ZSH_PATH" ]; then
   echo "🔄 Changing default shell to zsh..."
-  chsh -s "$(which zsh)"
+  if [ -w /etc/shells ] && ! grep -qx "$ZSH_PATH" /etc/shells; then
+    echo "$ZSH_PATH" >> /etc/shells
+  elif [ ! -w /etc/shells ] && ! grep -qx "$ZSH_PATH" /etc/shells; then
+    echo "   $ZSH_PATH is not listed in /etc/shells; you may need to add it with sudo."
+  fi
+  chsh -s "$ZSH_PATH" || echo "⚠️  Could not change shell automatically. Run: chsh -s $ZSH_PATH"
 fi
 
 # Install Powerlevel10k recommended fonts (Meslo Nerd Font)
-FONTS_DIR="$HOME/.local/share/fonts"
+case "$OS" in
+  Darwin) FONTS_DIR="$HOME/Library/Fonts" ;;
+  *) FONTS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/fonts" ;;
+esac
 mkdir -p "$FONTS_DIR"
 
 echo "🔤 Downloading Meslo Nerd Fonts..."
-wget -q https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Regular.ttf -O "$FONTS_DIR/MesloLGS NF Regular.ttf"
-wget -q https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold.ttf -O "$FONTS_DIR/MesloLGS NF Bold.ttf"
-wget -q https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Italic.ttf -O "$FONTS_DIR/MesloLGS NF Italic.ttf"
-wget -q https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold%20Italic.ttf -O "$FONTS_DIR/MesloLGS NF Bold Italic.ttf"
+curl -fsSL https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Regular.ttf -o "$FONTS_DIR/MesloLGS NF Regular.ttf"
+curl -fsSL https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold.ttf -o "$FONTS_DIR/MesloLGS NF Bold.ttf"
+curl -fsSL https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Italic.ttf -o "$FONTS_DIR/MesloLGS NF Italic.ttf"
+curl -fsSL https://github.com/romkatv/powerlevel10k-media/raw/master/MesloLGS%20NF%20Bold%20Italic.ttf -o "$FONTS_DIR/MesloLGS NF Bold Italic.ttf"
 
-# Refresh font cache (Linux side only)
-if [ "$IS_WSL" = false ]; then
+# Refresh font cache on non-WSL Linux.
+if [ "$OS" != "Darwin" ] && [ "$IS_WSL" = false ] && has fc-cache; then
   fc-cache -fv "$FONTS_DIR"
 fi
 

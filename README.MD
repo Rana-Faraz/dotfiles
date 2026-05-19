@@ -6,6 +6,14 @@ This repository contains configuration files for various tools and applications.
 
 ### 1. Install Git CLI
 
+macOS:
+
+```bash
+xcode-select --install
+```
+
+Ubuntu / Debian:
+
 ```bash
 sudo apt update
 sudo apt install git
@@ -17,7 +25,7 @@ Generate a new SSH key pair for GitHub authentication:
 
 ```bash
 # Generate SSH key
-ssh-keygen -t ed25519 -C "rfaraz51@gmail.com"
+ssh-keygen -t ed25519 -C "your_email@example.com"
 ```
 
 ### 3. Add SSH Key to SSH Agent
@@ -65,4 +73,15 @@ cd ~/dotfiles
 ```bash
 chmod +x install.sh
 ./install.sh
+```
+
+The installer detects common package managers (`apt`, `brew`, `dnf`, `pacman`),
+backs up existing dotfiles to `~/.dotfiles-backup/<timestamp>`, and symlinks the
+files from this repository into your home directory.
+
+After installation, set your Git identity for the current machine:
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "your_email@example.com"
 ```
